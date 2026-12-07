@@ -163,6 +163,14 @@ constexpr bool ENCODER_REVERSED = false;
 // Time for the internal pull-ups (~20-50 kohm) to charge the encoder lines after enabling them.
 constexpr uint16_t ENC_PULLUP_SETTLE_US = 20;
 
+// Warm-white mode (only with HAS_ENCODER_PUSH): the colour shown instead of the hue, as colour
+// components before white balance (0..65535, same perceptual scale as the colour wheel). Default:
+// roughly 2700 K (sRGB 255/169/87). It goes through the same white balance, level, gamma and
+// compensation as every hue, so tune the white balance first, then this.
+constexpr uint16_t WARM_WHITE_R = 65535;
+constexpr uint16_t WARM_WHITE_G = 43400;
+constexpr uint16_t WARM_WHITE_B = 22300;
+
 // =====================================================================================================
 // Sunset fade (sunset.h, buttons.h, dip.h)
 // =====================================================================================================

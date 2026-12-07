@@ -2,6 +2,12 @@
 
 #include "config.h"
 
+bool ColorMode::consumeDetents(int8_t detents) {
+  if (detents == 0 || !warmWhite_) return false;
+  warmWhite_ = false;
+  return true;
+}
+
 uint8_t hueAccelFactor(uint32_t intervalMs) {
   if (intervalMs < ENC_ACCEL_FAST_MS) return ENC_ACCEL_FAST_FACTOR;
   if (intervalMs < ENC_ACCEL_MS) return ENC_ACCEL_FACTOR;

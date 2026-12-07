@@ -120,8 +120,43 @@ static void test_no_detents_no_change() {
   TEST_ASSERT_EQUAL_UINT16(1234, hc.hue());
 }
 
+// ---- Warm-white mode ----------------------------------------------------------------------------------
+
+static void test_push_toggles_warm_white() {
+  ColorMode m;
+  TEST_ASSERT_FALSE(m.warmWhite());
+  m.togglePressed();
+  TEST_ASSERT_TRUE(m.warmWhite());
+  m.togglePressed();
+  TEST_ASSERT_FALSE(m.warmWhite());
+}
+
+static void test_turning_leaves_warm_white_without_moving_the_hue() {
+  ColorMode m;
+  HueControl hc(12345);
+  m.togglePressed();
+  // The app's sequence: detents first go to the mode; only unused detents move the hue.
+  const int8_t detents = 2;
+  if (!m.consumeDetents(detents)) hc.apply(detents, 1000);
+  TEST_ASSERT_FALSE(m.warmWhite());
+  TEST_ASSERT_EQUAL_UINT16(12345, hc.hue());  // back to the hue shown before warm white
+  // Now in hue mode, the next detents move the hue as usual.
+  if (!m.consumeDetents(1)) hc.apply(1, 2000);
+  TEST_ASSERT_EQUAL_UINT16(12345 + HUE_STEP_PER_DETENT, hc.hue());
+}
+
+static void test_no_detents_keep_the_mode() {
+  ColorMode m;
+  m.togglePressed();
+  TEST_ASSERT_FALSE(m.consumeDetents(0));
+  TEST_ASSERT_TRUE(m.warmWhite());
+}
+
 int main() {
   UNITY_BEGIN();
+  RUN_TEST(test_push_toggles_warm_white);
+  RUN_TEST(test_turning_leaves_warm_white_without_moving_the_hue);
+  RUN_TEST(test_no_detents_keep_the_mode);
   RUN_TEST(test_one_detent_each_direction);
   RUN_TEST(test_count_is_emitted_only_back_in_the_detent);
   RUN_TEST(test_several_detents);

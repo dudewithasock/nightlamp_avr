@@ -81,6 +81,7 @@ namespace {
 
 UiState g_ui;
 HueControl g_hue(DEFAULT_HUE);
+ColorMode g_mode;  // warm-white mode (HAS_ENCODER_PUSH)
 SavePolicy g_savePolicy;
 BatteryMonitor g_battery;
 
@@ -102,7 +103,7 @@ bool usbConnected() {
 }
 
 void saveSettings() {
-  storageSave(Settings{g_hue.hue(), 0});
+  storageSave(Settings{g_hue.hue(), static_cast<uint8_t>(g_mode.warmWhite() ? SETTINGS_FLAG_WARM_WHITE : 0)});
   g_savePolicy.saved();
 }
 
@@ -127,6 +128,7 @@ void onLampOn(uint32_t now) {
   g_usbLimiter.reset(usbPresent(), now);  // limited from the first frame if USB is plugged in
   measureVdd(now, true);
   encoderEnable();
+  buttonsLitEnable();
   g_hue.resetAcceleration();
   pwmEnable();
   DEBUG_LOG("on, hue %u, vdd %u mV, usb %u\n", g_hue.hue(), g_battery.vddMv(), usbPresent());
@@ -203,7 +205,10 @@ void serviceFade(uint32_t now) {
   g_ui.setFadeFactor(g_fade.factor(now));
 }
 
-uint16_t displayHue(uint32_t now) {
+// The colour to show before white balance: the warm-white constants or the (possibly
+// sunset-shifted) hue.
+Rgb16 displayColor(uint32_t now) {
+  if (g_mode.warmWhite()) return {WARM_WHITE_R, WARM_WHITE_G, WARM_WHITE_B};
   uint16_t hue = g_hue.hue();
 #if SUNSET_RED_SHIFT
   if (g_fade.active() && !g_fadeIsShutdown) {
@@ -212,13 +217,27 @@ uint16_t displayHue(uint32_t now) {
 #else
   (void)now;
 #endif
-  return hue;
+  return hueToRgb(hue);
 }
 
 void updateOutput(uint32_t now) {
-  const Rgb12 compensated = computeChannels(displayHue(now), g_ui.level(), g_vddScale);
+  const Rgb12 compensated = renderColor(displayColor(now), g_ui.level(), g_vddScale);
   const Rgb12 c = g_usbLimiter.apply(compensated, g_battery.vddMv(), usbPresent(), now);
   pwmSet(c.r, c.g, c.b);
+}
+
+// Encoder turns (and, with HAS_ENCODER_PUSH, its push switch) change the colour.
+void serviceColorInput(uint32_t now) {
+  const int8_t detents = encoderTakeDetents();
+  if (g_mode.consumeDetents(detents)) {
+    g_savePolicy.noteChange(now);  // left warm-white mode
+  } else if (g_hue.apply(detents, now)) {
+    g_savePolicy.noteChange(now);
+  }
+  if (encoderPushTakePress(now)) {
+    g_mode.togglePressed();
+    g_savePolicy.noteChange(now);
+  }
 }
 
 // USB plugged in or pulled out while lit. Plugged in also lifts the low-battery lockout, so a
@@ -269,7 +288,7 @@ void lampLoop() {
 
   // Pot and encoder keep working during a fade: the fade factor multiplies their result.
   if (potService(now)) g_ui.setMasterLevel(potLevel());
-  if (g_hue.apply(encoderTakeDetents(), now)) g_savePolicy.noteChange(now);
+  serviceColorInput(now);
   if (g_savePolicy.due(now)) saveSettings();
   updateOutput(now);
 
@@ -289,6 +308,9 @@ void setup() {
   Settings settings;
   storageLoad(&settings);
   g_hue.setHue(settings.hue);
+  // Only honour a stored warm-white flag if this build has the push switch: a build without it
+  // must not start in a mode the user cannot select (e.g. after re-flashing with the flag off).
+  g_mode.setWarmWhite(HAS_ENCODER_PUSH && (settings.flags & SETTINGS_FLAG_WARM_WHITE));
 
   touchInit();
   buttonsInit();

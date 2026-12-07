@@ -28,3 +28,22 @@ class HueControl {
 
 // Acceleration multiplier for a detent that follows the previous one after `intervalMs`.
 uint8_t hueAccelFactor(uint32_t intervalMs);
+
+// Colour mode on top of the hue (HAS_ENCODER_PUSH): the encoder push toggles a warm-white mode,
+// turning the encoder leaves it again.
+class ColorMode {
+ public:
+  bool warmWhite() const { return warmWhite_; }
+  void setWarmWhite(bool on) { warmWhite_ = on; }
+
+  // Encoder push pressed: toggle between hue and warm white.
+  void togglePressed() { warmWhite_ = !warmWhite_; }
+
+  // The encoder was turned. In warm-white mode this only leaves the mode (the lamp returns to the
+  // hue it showed before, which is less surprising than jumping to a hue one step further) and
+  // returns true: the detents are used up. In hue mode it returns false: apply them to the hue.
+  bool consumeDetents(int8_t detents);
+
+ private:
+  bool warmWhite_ = false;
+};

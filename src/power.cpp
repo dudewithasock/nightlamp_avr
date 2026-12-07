@@ -105,6 +105,7 @@ void powerStandby() {
   pwmOff();
   potDisable();
   encoderDisable();
+  buttonsLitDisable();
   usbDisable();
   adcPowerDown();
 
