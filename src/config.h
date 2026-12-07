@@ -25,6 +25,14 @@
 #endif
 
 // =====================================================================================================
+// PWM (TCA0, see pwm.h)
+// =====================================================================================================
+
+// Full-scale duty value = TCA0 TOP. 4095 -> 12-bit resolution, 10 MHz / 4096 = 2.44 kHz PWM:
+// fast enough to avoid visible flicker and stroboscopic effects, fine enough for dim night levels.
+constexpr uint16_t PWM_MAX = 4095;
+
+// =====================================================================================================
 // LED hardware description (from the design brief; refine after measuring the real LEDs)
 // =====================================================================================================
 

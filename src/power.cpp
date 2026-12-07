@@ -36,7 +36,5 @@ void powerInitLowPower() {
   // which keeps the ADC and its reference powered all the time. We only switch it on to sample.
   ADC0.CTRLA = 0;
 
-  // init_TCA0() starts TCA0 in split mode for analogWrite(). We do not use analogWrite at all;
-  // takeOverTCA0() stops and resets the timer and tells the core not to touch it any more.
-  takeOverTCA0();
+  // TCA0 (started by init_TCA0() in split mode) is taken over and stopped by pwmInit().
 }
