@@ -9,6 +9,8 @@
 
 #include <stdint.h>
 
+#include "fixed.h"
+
 // =====================================================================================================
 // Feature flags
 // =====================================================================================================
@@ -55,3 +57,21 @@ constexpr uint16_t LED_VF_BLUE_MV  = 3000;
 constexpr uint16_t LED_RED_MCD   = 700;
 constexpr uint16_t LED_GREEN_MCD = 1750;
 constexpr uint16_t LED_BLUE_MCD  = 500;
+
+// =====================================================================================================
+// Colour pipeline (color.h): hue -> RGB -> white balance -> x level -> gamma -> x channel scale
+// =====================================================================================================
+
+// Exponent of the level -> PWM duty curve. Levels are "perceptual": with ~2.2, equal level steps
+// look like equal brightness steps, and the dim end gets most of the PWM resolution.
+constexpr double GAMMA = 2.2;
+
+// White balance as LINEAR-LIGHT factors per channel (1.0 = the channel may reach full duty).
+// Starting point: scale every die down to the luminous intensity of the dimmest one (blue), so all
+// primaries of the colour wheel are equally bright and yellow/cyan do not lean towards green
+// (red 500/700 = 0.71, green 500/1750 = 0.29, blue 1.0). Tune by eye: lower a factor if that colour
+// dominates mixed hues. color.cpp converts these to the pre-gamma domain (w^(1/GAMMA)).
+constexpr double LED_MIN_MCD = cx::min3(LED_RED_MCD, LED_GREEN_MCD, LED_BLUE_MCD);
+constexpr double WB_RED_LINEAR   = LED_MIN_MCD / LED_RED_MCD;
+constexpr double WB_GREEN_LINEAR = LED_MIN_MCD / LED_GREEN_MCD;
+constexpr double WB_BLUE_LINEAR  = LED_MIN_MCD / LED_BLUE_MCD;

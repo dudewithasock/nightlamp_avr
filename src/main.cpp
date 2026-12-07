@@ -5,37 +5,56 @@
 
 #include <Arduino.h>
 
+#include "color.h"
 #include "config.h"
 #include "power.h"
 #include "pwm.h"
 
 #if defined(TEST_PWM)
 // =====================================================================================================
-// Bench test pattern (env:test_pwm): ramps red, green, blue one after another, then all three
-// together, forever. Lets you check the PWM wiring, the polarity and low-level flicker on the scope
-// or by eye. Not part of the lamp firmware.
+// Bench test pattern (env:test_pwm), repeating forever:
+//   1. red, green, blue, then all three: each ramps up and down through the gamma curve only
+//      (no white balance) -> checks wiring, polarity and flicker at the dim end
+//   2. a slow hue sweep at full level -> should look like a smooth colour wheel
+//   3. a level sweep on one hue -> should look like an even brightness ramp (gamma check)
+// Not part of the lamp firmware.
 // =====================================================================================================
 namespace {
 
-constexpr uint32_t TEST_RAMP_MS = 2000;                  // 0 -> full (and full -> 0) per ramp
-constexpr uint32_t TEST_STEP_MS = 2 * TEST_RAMP_MS;      // one up/down triangle
-constexpr uint8_t TEST_STEPS = 4;                        // R, G, B, all
+constexpr uint32_t TEST_RAMP_MS = 2000;                      // 0 -> full (and back) per half ramp
+constexpr uint32_t TEST_CHANNEL_PHASE_MS = 2 * TEST_RAMP_MS;  // one up/down triangle per channel
+constexpr uint8_t TEST_CHANNEL_PHASES = 4;                    // R, G, B, all
+constexpr uint32_t TEST_HUE_SWEEP_MS = 12000;                 // one turn of the colour wheel
+constexpr uint32_t TEST_LEVEL_SWEEP_MS = 8000;                // one up/down level triangle
+constexpr uint16_t TEST_LEVEL_SWEEP_HUE = 5461;               // orange: two channels + white balance
 
-// Triangle 0 -> PWM_MAX -> 0 over TEST_STEP_MS, squared so that it spends more time in the dim
-// range where flicker and quantisation would show (a rough stand-in for gamma correction).
-uint16_t testRamp(uint32_t t) {
-  const uint32_t x = t < TEST_RAMP_MS ? t : TEST_STEP_MS - t;     // 0..TEST_RAMP_MS
-  const uint32_t lin = x * PWM_MAX / TEST_RAMP_MS;                // 0..PWM_MAX
-  return static_cast<uint16_t>(lin * lin / PWM_MAX);
+constexpr uint32_t TEST_CHANNELS_END_MS = TEST_CHANNEL_PHASES * TEST_CHANNEL_PHASE_MS;
+constexpr uint32_t TEST_HUE_END_MS = TEST_CHANNELS_END_MS + TEST_HUE_SWEEP_MS;
+constexpr uint32_t TEST_CYCLE_MS = TEST_HUE_END_MS + TEST_LEVEL_SWEEP_MS;
+
+// Triangle wave 0 -> Q16_ONE -> 0 over `period` ms.
+q16_t triangle(uint32_t t, uint32_t period) {
+  const uint32_t half = period / 2;
+  const uint32_t x = t < half ? t : period - t;
+  return static_cast<q16_t>(x * Q16_ONE / half);
 }
 
 void testPatternLoop() {
-  const uint32_t now = millis();
-  const uint8_t step = (now / TEST_STEP_MS) % TEST_STEPS;
-  const uint16_t v = testRamp(now % TEST_STEP_MS);
-  pwmSet(step == 0 || step == 3 ? v : 0,
-         step == 1 || step == 3 ? v : 0,
-         step == 2 || step == 3 ? v : 0);
+  const uint32_t t = millis() % TEST_CYCLE_MS;
+  if (t < TEST_CHANNELS_END_MS) {
+    const uint8_t phase = t / TEST_CHANNEL_PHASE_MS;
+    const uint16_t v = gammaToPwm(triangle(t % TEST_CHANNEL_PHASE_MS, TEST_CHANNEL_PHASE_MS));
+    pwmSet(phase == 0 || phase == 3 ? v : 0,
+           phase == 1 || phase == 3 ? v : 0,
+           phase == 2 || phase == 3 ? v : 0);
+  } else if (t < TEST_HUE_END_MS) {
+    const uint16_t hue = static_cast<uint16_t>((t - TEST_CHANNELS_END_MS) * 65536 / TEST_HUE_SWEEP_MS);
+    const Rgb12 c = computeChannels(hue, Q16_ONE);
+    pwmSet(c.r, c.g, c.b);
+  } else {
+    const Rgb12 c = computeChannels(TEST_LEVEL_SWEEP_HUE, triangle(t - TEST_HUE_END_MS, TEST_LEVEL_SWEEP_MS));
+    pwmSet(c.r, c.g, c.b);
+  }
 }
 
 }  // namespace
