@@ -12,6 +12,7 @@
 #include "pot.h"
 #include "power.h"
 #include "pwm.h"
+#include "storage.h"
 #include "touch.h"
 #include "ui_state.h"
 
@@ -72,6 +73,12 @@ namespace {
 
 UiState g_ui;
 HueControl g_hue(DEFAULT_HUE);
+SavePolicy g_savePolicy;
+
+void saveSettings() {
+  storageSave(Settings{g_hue.hue(), 0});
+  g_savePolicy.saved();
+}
 
 void onUiEvent(UiEvent ev) {
   switch (ev) {
@@ -86,6 +93,7 @@ void onUiEvent(UiEvent ev) {
       pwmOff();
       potDisable();
       encoderDisable();
+      if (g_savePolicy.flushNeeded()) saveSettings();  // also covers the end of a sunset fade
       break;
     case UiEvent::NextStage:
     case UiEvent::None:
@@ -106,7 +114,8 @@ void lampLoop() {
   }
   if (g_ui.isOn()) {
     if (potService(now)) g_ui.setMasterLevel(potLevel());
-    g_hue.apply(encoderTakeDetents(), now);
+    if (g_hue.apply(encoderTakeDetents(), now)) g_savePolicy.noteChange(now);
+    if (g_savePolicy.due(now)) saveSettings();
   }
   updateOutput();
 }
@@ -119,6 +128,11 @@ void setup() {
 #if defined(TEST_PWM)
   pwmEnable();
 #else
+  // RAM survives power-down, so the settings only need to be read at power-on/reset.
+  Settings settings;
+  storageLoad(&settings);
+  g_hue.setHue(settings.hue);
+
   touchInit();
   potInit();
   encoderInit();

@@ -164,6 +164,19 @@ constexpr bool ENCODER_REVERSED = false;
 constexpr uint16_t ENC_PULLUP_SETTLE_US = 20;
 
 // =====================================================================================================
+// Persistent settings in EEPROM (storage.h, storage_logic.h)
+// =====================================================================================================
+
+// The hue is saved once the encoder has been idle this long (lamp on), and when the lamp goes off
+// with an unsaved change. Rare writes + a 16-slot ring: ~1.6 million saves before the EEPROM's
+// 100k-cycle endurance is reached.
+constexpr uint16_t STORE_DELAY_MS = 4000;
+
+// Ring of slots spreading the wear; each slot is 8 bytes and lies inside one 32-byte EEPROM page.
+constexpr uint8_t STORAGE_SLOT_COUNT = 16;
+constexpr uint8_t STORAGE_EEPROM_OFFSET = 0;  // byte offset of the ring in the 256-byte EEPROM
+
+// =====================================================================================================
 // ADC (adc.h)
 // =====================================================================================================
 
