@@ -13,6 +13,9 @@ void touchInit();
 // True once for every accepted touch since the last call.
 bool touchTakeEvent(uint32_t nowMs);
 
+// True if a touch edge was latched and not yet collected (checked right before power-down).
+bool touchEventPending();
+
 // Accept the next touch regardless of the re-trigger time. Call before power-down: millis() stands
 // still while asleep, so a wake-up touch could otherwise look like a re-trigger of the last touch.
 void touchResetRetrigger();

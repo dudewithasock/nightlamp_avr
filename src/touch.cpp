@@ -34,6 +34,10 @@ bool touchTakeEvent(uint32_t nowMs) {
   return pending && s_retrigger.accept(nowMs);
 }
 
+bool touchEventPending() {
+  return s_touchPending;
+}
+
 void touchResetRetrigger() {
   s_retrigger.reset();
 }

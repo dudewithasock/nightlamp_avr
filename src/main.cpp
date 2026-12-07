@@ -5,8 +5,10 @@
 
 #include <Arduino.h>
 
+#include "buttons.h"
 #include "color.h"
 #include "config.h"
+#include "debug.h"
 #include "encoder.h"
 #include "hue_control.h"
 #include "pot.h"
@@ -80,20 +82,31 @@ void saveSettings() {
   g_savePolicy.saved();
 }
 
+// Restore everything the lit lamp needs (after a wake from power-down, everything is in its
+// standby state, see power.cpp).
+void onLampOn() {
+  potEnable();  // read the knob before the first frame
+  g_ui.setMasterLevel(potLevel());
+  encoderEnable();
+  g_hue.resetAcceleration();
+  pwmEnable();
+  DEBUG_LOG("on, hue %u\n", g_hue.hue());
+}
+
+// The hardware side of "off" is done by powerStandby() in the same loop pass.
+void onLampOff() {
+  pwmOff();  // dark right now, not only once the loop reaches the standby code
+  if (g_savePolicy.flushNeeded()) saveSettings();
+  DEBUG_LOG("off\n");
+}
+
 void onUiEvent(UiEvent ev) {
   switch (ev) {
     case UiEvent::TurnedOn:
-      potEnable();  // read the knob before the first frame
-      g_ui.setMasterLevel(potLevel());
-      encoderEnable();
-      g_hue.resetAcceleration();
-      pwmEnable();
+      onLampOn();
       break;
     case UiEvent::TurnedOff:
-      pwmOff();
-      potDisable();
-      encoderDisable();
-      if (g_savePolicy.flushNeeded()) saveSettings();  // also covers the end of a sunset fade
+      onLampOff();
       break;
     case UiEvent::NextStage:
     case UiEvent::None:
@@ -102,7 +115,6 @@ void onUiEvent(UiEvent ev) {
 }
 
 void updateOutput() {
-  if (!g_ui.isOn()) return;
   const Rgb12 c = computeChannels(g_hue.hue(), g_ui.level());
   pwmSet(c.r, c.g, c.b);
 }
@@ -112,12 +124,19 @@ void lampLoop() {
   if (touchTakeEvent(now)) {
     onUiEvent(g_ui.touch(now));
   }
-  if (g_ui.isOn()) {
-    if (potService(now)) g_ui.setMasterLevel(potLevel());
-    if (g_hue.apply(encoderTakeDetents(), now)) g_savePolicy.noteChange(now);
-    if (g_savePolicy.due(now)) saveSettings();
+
+  if (!g_ui.isOn()) {
+    buttonsDiscardEvents();  // the sunset button has no function while the lamp is off
+    powerStandby();          // power-down until touch or button; returns after the wake-up
+    return;
   }
+
+  if (potService(now)) g_ui.setMasterLevel(potLevel());
+  if (g_hue.apply(encoderTakeDetents(), now)) g_savePolicy.noteChange(now);
+  if (g_savePolicy.due(now)) saveSettings();
   updateOutput();
+
+  powerIdle();  // until the next interrupt, at most until the next 1 ms millis tick
 }
 
 }  // namespace
@@ -125,6 +144,7 @@ void lampLoop() {
 void setup() {
   powerInitLowPower();
   pwmInit();
+  DEBUG_INIT();
 #if defined(TEST_PWM)
   pwmEnable();
 #else
@@ -134,8 +154,10 @@ void setup() {
   g_hue.setHue(settings.hue);
 
   touchInit();
+  buttonsInit();
   potInit();
   encoderInit();
+  DEBUG_LOG("nightlamp up, hue %u\n", settings.hue);
 #endif
 }
 

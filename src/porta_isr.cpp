@@ -11,6 +11,7 @@
 
 #include <Arduino.h>
 
+#include "buttons.h"
 #include "pins.h"
 #include "touch.h"
 
@@ -19,4 +20,5 @@ ISR(PORTA_PORT_vect) {
   VPORTA.INTFLAGS = flags;  // acknowledge exactly what we are about to handle
 
   if (flags & TOUCH_bm) touchHandlePinInterrupt();
+  buttonsHandlePinInterrupt(flags);
 }
