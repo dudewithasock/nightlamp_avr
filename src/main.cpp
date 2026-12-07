@@ -5,6 +5,7 @@
 
 #include <Arduino.h>
 
+#include "battery.h"
 #include "buttons.h"
 #include "color.h"
 #include "config.h"
@@ -12,6 +13,7 @@
 #include "dip.h"
 #include "encoder.h"
 #include "hue_control.h"
+#include "led_model.h"
 #include "pot.h"
 #include "power.h"
 #include "pwm.h"
@@ -19,6 +21,7 @@
 #include "sunset.h"
 #include "touch.h"
 #include "ui_state.h"
+#include "vdd.h"
 
 #if defined(TEST_PWM)
 // =====================================================================================================
@@ -78,36 +81,65 @@ namespace {
 UiState g_ui;
 HueControl g_hue(DEFAULT_HUE);
 SavePolicy g_savePolicy;
-Fade g_fade;  // sunset fade
+BatteryMonitor g_battery;
+
+// One fade engine for both reasons to fade out. A touch ends either fade at once.
+Fade g_fade;
+bool g_fadeIsShutdown = false;  // true: low-battery shutdown (sunset button ignored)
+
+ChannelScale g_vddScale;  // per-channel VDD compensation, updated with every VDD reading
+uint32_t g_lastVddMs = 0;
+
+bool g_refusalBlink = false;  // dim red blink: touch ignored because of the low-battery lockout
+uint32_t g_refusalBlinkStartMs = 0;
+
+// USB detection comes with step 11; until then the lamp assumes it runs on the battery.
+bool usbConnected() {
+  return false;
+}
 
 void saveSettings() {
   storageSave(Settings{g_hue.hue(), 0});
   g_savePolicy.saved();
 }
 
+// fresh = first reading after a wake-up: restart the filter instead of averaging with the past.
+void measureVdd(uint32_t now, bool fresh) {
+  const uint16_t mv = vddMeasureMv();
+  if (fresh) {
+    g_battery.restart(mv, usbConnected());
+  } else {
+    g_battery.update(mv, usbConnected());
+  }
+  g_vddScale = vddCompensation(g_battery.vddMv());
+  g_lastVddMs = now;
+}
+
 // Restore everything the lit lamp needs (after a wake from power-down, everything is in its
 // standby state, see power.cpp).
-void onLampOn() {
+void onLampOn(uint32_t now) {
   potEnable();  // read the knob before the first frame
   g_ui.setMasterLevel(potLevel());
+  measureVdd(now, true);
   encoderEnable();
   g_hue.resetAcceleration();
   pwmEnable();
-  DEBUG_LOG("on, hue %u\n", g_hue.hue());
+  DEBUG_LOG("on, hue %u, vdd %u mV\n", g_hue.hue(), g_battery.vddMv());
 }
 
 // The hardware side of "off" is done by powerStandby() in the same loop pass.
 void onLampOff() {
   pwmOff();  // dark right now, not only once the loop reaches the standby code
   g_fade.cancel();  // UiState drops its fade factor and touch rule by itself
+  g_fadeIsShutdown = false;
   if (g_savePolicy.flushNeeded()) saveSettings();  // also covers the end of a sunset fade
   DEBUG_LOG("off\n");
 }
 
-void onUiEvent(UiEvent ev) {
+void onUiEvent(UiEvent ev, uint32_t now) {
   switch (ev) {
     case UiEvent::TurnedOn:
-      onLampOn();
+      onLampOn(now);
       break;
     case UiEvent::TurnedOff:
       onLampOff();
@@ -116,6 +148,27 @@ void onUiEvent(UiEvent ev) {
     case UiEvent::None:
       break;
   }
+}
+
+// A touch while the lamp is off and the battery lockout is active: re-measure (the battery may have
+// recovered, or USB may be plugged in now). Returns true if the touch may switch the lamp on.
+bool lockoutAllowsTouch(uint32_t now) {
+  if (!g_battery.lockedOut()) return true;
+  measureVdd(now, true);
+  if (!g_battery.lockedOut()) return true;
+  DEBUG_LOG("touch ignored, vdd %u mV\n", g_battery.vddMv());
+#if LOW_BATT_BLINK
+  g_refusalBlink = true;
+  g_refusalBlinkStartMs = now;
+  pwmEnable();
+#endif
+  return false;
+}
+
+void handleTouch(uint32_t now) {
+  if (!g_ui.isOn() && !lockoutAllowsTouch(now)) return;
+  g_refusalBlink = false;
+  onUiEvent(g_ui.touch(now), now);
 }
 
 // Sunset button: fade from the current brightness to off over the DIP-selected duration.
@@ -127,10 +180,19 @@ void startSunset(uint32_t now) {
   DEBUG_LOG("sunset, dip %u\n", dip);
 }
 
+// Battery below the cutoff for long enough: a short fade to off instead of a hard cut, then the
+// lockout keeps the lamp off.
+void startShutdownFade(uint32_t now) {
+  g_fade.start(now, g_fade.factor(now), LOW_BATT_FADE_MS);
+  g_fadeIsShutdown = true;
+  g_ui.setTouchTurnsOff(true);
+  DEBUG_LOG("low battery, vdd %u mV\n", g_battery.vddMv());
+}
+
 void serviceFade(uint32_t now) {
   if (!g_fade.active()) return;
   if (g_fade.finished(now)) {
-    onUiEvent(g_ui.turnOff());
+    onUiEvent(g_ui.turnOff(), now);
     return;
   }
   g_ui.setFadeFactor(g_fade.factor(now));
@@ -139,7 +201,9 @@ void serviceFade(uint32_t now) {
 uint16_t displayHue(uint32_t now) {
   uint16_t hue = g_hue.hue();
 #if SUNSET_RED_SHIFT
-  if (g_fade.active()) hue = shiftHueTowardsRed(hue, SUNSET_RED_SHIFT_MAX, g_fade.factor(now));
+  if (g_fade.active() && !g_fadeIsShutdown) {
+    hue = shiftHueTowardsRed(hue, SUNSET_RED_SHIFT_MAX, g_fade.factor(now));
+  }
 #else
   (void)now;
 #endif
@@ -147,25 +211,41 @@ uint16_t displayHue(uint32_t now) {
 }
 
 void updateOutput(uint32_t now) {
-  const Rgb12 c = computeChannels(displayHue(now), g_ui.level());
+  const Rgb12 c = computeChannels(displayHue(now), g_ui.level(), g_vddScale);
   pwmSet(c.r, c.g, c.b);
+}
+
+// Lamp off. Returns true while the refusal blink is still showing (stay awake for it).
+bool serviceRefusalBlink(uint32_t now) {
+  if (!g_refusalBlink) return false;
+  if (now - g_refusalBlinkStartMs >= LOW_BATT_BLINK_MS) {
+    g_refusalBlink = false;
+    return false;
+  }
+  const Rgb12 c = computeChannels(0 /* red */, LOW_BATT_BLINK_LEVEL);
+  pwmSet(c.r, c.g, c.b);
+  return true;
 }
 
 void lampLoop() {
   const uint32_t now = millis();
-  if (touchTakeEvent(now)) {
-    onUiEvent(g_ui.touch(now));
-  }
+  if (touchTakeEvent(now)) handleTouch(now);
 
   if (!g_ui.isOn()) {
     buttonsDiscardEvents();  // the sunset button has no function while the lamp is off
-    powerStandby();          // power-down until touch or button; returns after the wake-up
+    if (serviceRefusalBlink(now)) {
+      powerIdle();
+      return;
+    }
+    powerStandby();  // power-down until touch or button; returns after the wake-up
     return;
   }
 
-  if (sunsetButtonTakePress(now)) startSunset(now);
+  if (sunsetButtonTakePress(now) && !g_fadeIsShutdown) startSunset(now);
+  if (now - g_lastVddMs >= VDD_MEASURE_INTERVAL_MS) measureVdd(now, false);
+  if (g_battery.lockedOut() && !g_fadeIsShutdown) startShutdownFade(now);
   serviceFade(now);
-  if (!g_ui.isOn()) return;  // the fade has just ended: standby on the next pass
+  if (!g_ui.isOn()) return;  // a fade has just ended: standby on the next pass
 
   // Pot and encoder keep working during a fade: the fade factor multiplies their result.
   if (potService(now)) g_ui.setMasterLevel(potLevel());

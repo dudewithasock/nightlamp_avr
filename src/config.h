@@ -197,6 +197,47 @@ constexpr uint16_t SUNSET_RED_SHIFT_MAX = 5461;
 constexpr uint16_t DIP_SETTLE_US = 10;
 
 // =====================================================================================================
+// VDD measurement, LED compensation, low battery (vdd.h, led_model.h, battery.h)
+// =====================================================================================================
+
+// VDD is measured once right after the lamp is switched on, then every VDD_MEASURE_INTERVAL_MS.
+constexpr uint16_t VDD_MEASURE_INTERVAL_MS = 1000;
+
+// Gain trim of the VDD measurement in permille (internal 1.024 V reference: a few % tolerance).
+// Measure VDD with a good meter: VDD_CAL_PERMILLE = 1000 x meter / (value reported by the lamp).
+constexpr uint16_t VDD_CAL_PERMILLE = 1000;
+
+// Smoothing of the VDD readings: each new reading has weight 1 / 2^VDD_FILTER_SHIFT.
+constexpr uint8_t VDD_FILTER_SHIFT = 2;
+
+// LED current compensation. The current of a die is (VDD - Vf) / R, so at a higher battery voltage
+// the LEDs get brighter and the colour shifts (red has a much lower Vf than green/blue). Each channel
+// is scaled by (V_DESIGN - Vf) / (VDD - Vf), i.e. the lamp always looks as it does at V_DESIGN_MV.
+// The scale is clamped to [VDD_COMP_MIN, VDD_COMP_MAX] (Q12, 4096 = x1.0), because the simple
+// model falls apart near VDD = Vf and a wrong Vf must not drive a channel to extremes.
+constexpr uint16_t V_DESIGN_MV = 3400;
+constexpr uint16_t VDD_COMP_MIN_Q12 = 1024;  // x0.25
+constexpr uint16_t VDD_COMP_MAX_Q12 = 8192;  // x2.0
+
+// Low-battery cutoff: when the filtered VDD stays below LOW_BATT_CUTOFF_MV for
+// LOW_BATT_CONSECUTIVE measurements in a row (= seconds), the lamp fades out over LOW_BATT_FADE_MS
+// and ignores touches until VDD has recovered to LOW_BATT_RESUME_MV (or USB is plugged in).
+// The hysteresis keeps a battery that recovers a little after the load is gone from switching on
+// again and again. 3.3 V stays well above the DW01 protection's cutoff (~2.4-2.9 V).
+constexpr uint16_t LOW_BATT_CUTOFF_MV = 3300;
+constexpr uint16_t LOW_BATT_RESUME_MV = 3500;
+constexpr uint8_t LOW_BATT_CONSECUTIVE = 5;
+constexpr uint16_t LOW_BATT_FADE_MS = 2000;
+static_assert(LOW_BATT_RESUME_MV > LOW_BATT_CUTOFF_MV, "low-battery hysteresis must be positive");
+
+// Feedback for an ignored touch while locked out: a short, dim red blink.
+#ifndef LOW_BATT_BLINK
+#define LOW_BATT_BLINK 1
+#endif
+constexpr uint16_t LOW_BATT_BLINK_MS = 150;
+constexpr q16_t LOW_BATT_BLINK_LEVEL = q16FromPercent(20);
+
+// =====================================================================================================
 // Persistent settings in EEPROM (storage.h, storage_logic.h)
 // =====================================================================================================
 
