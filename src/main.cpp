@@ -9,6 +9,8 @@
 #include "config.h"
 #include "power.h"
 #include "pwm.h"
+#include "touch.h"
+#include "ui_state.h"
 
 #if defined(TEST_PWM)
 // =====================================================================================================
@@ -60,16 +62,58 @@ void testPatternLoop() {
 }  // namespace
 #endif  // TEST_PWM
 
+// =====================================================================================================
+// Lamp application: glue between the drivers and the pure-logic modules.
+// =====================================================================================================
+namespace {
+
+UiState g_ui;
+uint16_t g_hue = DEFAULT_HUE;
+
+void onUiEvent(UiEvent ev) {
+  switch (ev) {
+    case UiEvent::TurnedOn:
+      pwmEnable();
+      break;
+    case UiEvent::TurnedOff:
+      pwmOff();
+      break;
+    case UiEvent::NextStage:
+    case UiEvent::None:
+      break;
+  }
+}
+
+void updateOutput() {
+  if (!g_ui.isOn()) return;
+  const Rgb12 c = computeChannels(g_hue, g_ui.level());
+  pwmSet(c.r, c.g, c.b);
+}
+
+void lampLoop() {
+  const uint32_t now = millis();
+  if (touchTakeEvent(now)) {
+    onUiEvent(g_ui.touch(now));
+  }
+  updateOutput();
+}
+
+}  // namespace
+
 void setup() {
   powerInitLowPower();
   pwmInit();
 #if defined(TEST_PWM)
   pwmEnable();
+#else
+  touchInit();
 #endif
 }
 
 void loop() {
 #if defined(TEST_PWM)
   testPatternLoop();
+#else
+  lampLoop();
 #endif
 }

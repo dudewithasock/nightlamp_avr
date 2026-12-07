@@ -75,3 +75,30 @@ constexpr double LED_MIN_MCD = cx::min3(LED_RED_MCD, LED_GREEN_MCD, LED_BLUE_MCD
 constexpr double WB_RED_LINEAR   = LED_MIN_MCD / LED_RED_MCD;
 constexpr double WB_GREEN_LINEAR = LED_MIN_MCD / LED_GREEN_MCD;
 constexpr double WB_BLUE_LINEAR  = LED_MIN_MCD / LED_BLUE_MCD;
+
+// Hue used until one has been stored (0..65535 = full circle; 5461 = 30 deg = warm orange).
+constexpr uint16_t DEFAULT_HUE = 5461;
+
+// =====================================================================================================
+// Touch input (AT42QT1010) and on/off/stage behaviour (ui_state.h)
+// =====================================================================================================
+
+// QT1010 OUT level while a finger is on the pad. The chip drives OUT push-pull, active high.
+constexpr bool TOUCH_ACTIVE_HIGH = true;
+
+// A second touch edge within this time of the last accepted one is treated as a re-trigger
+// (e.g. a finger sliding on the pad) and ignored.
+constexpr uint16_t TOUCH_RETRIGGER_MS = 50;
+
+// A touch less than this after the previous touch steps to the next stage; a touch after a longer
+// pause switches the lamp off. Exactly STAGE_WINDOW_MS counts as "pause".
+constexpr uint16_t STAGE_WINDOW_MS = 1000;
+
+// Brightness stages, as perceptual levels (before gamma). Touch on -> stage 1; quick touches step
+// 1 -> 2 -> 3 -> 1 ...
+constexpr uint8_t STAGE_COUNT = 3;
+constexpr q16_t STAGE_LEVELS[STAGE_COUNT] = {
+    q16FromPercent(8),
+    q16FromPercent(35),
+    q16FromPercent(100),
+};
