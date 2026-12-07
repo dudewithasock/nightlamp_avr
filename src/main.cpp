@@ -7,6 +7,8 @@
 
 #include "color.h"
 #include "config.h"
+#include "encoder.h"
+#include "hue_control.h"
 #include "pot.h"
 #include "power.h"
 #include "pwm.h"
@@ -69,18 +71,21 @@ void testPatternLoop() {
 namespace {
 
 UiState g_ui;
-uint16_t g_hue = DEFAULT_HUE;
+HueControl g_hue(DEFAULT_HUE);
 
 void onUiEvent(UiEvent ev) {
   switch (ev) {
     case UiEvent::TurnedOn:
       potEnable();  // read the knob before the first frame
       g_ui.setMasterLevel(potLevel());
+      encoderEnable();
+      g_hue.resetAcceleration();
       pwmEnable();
       break;
     case UiEvent::TurnedOff:
       pwmOff();
       potDisable();
+      encoderDisable();
       break;
     case UiEvent::NextStage:
     case UiEvent::None:
@@ -90,7 +95,7 @@ void onUiEvent(UiEvent ev) {
 
 void updateOutput() {
   if (!g_ui.isOn()) return;
-  const Rgb12 c = computeChannels(g_hue, g_ui.level());
+  const Rgb12 c = computeChannels(g_hue.hue(), g_ui.level());
   pwmSet(c.r, c.g, c.b);
 }
 
@@ -101,6 +106,7 @@ void lampLoop() {
   }
   if (g_ui.isOn()) {
     if (potService(now)) g_ui.setMasterLevel(potLevel());
+    g_hue.apply(encoderTakeDetents(), now);
   }
   updateOutput();
 }
@@ -115,6 +121,7 @@ void setup() {
 #else
   touchInit();
   potInit();
+  encoderInit();
 #endif
 }
 

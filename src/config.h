@@ -144,6 +144,26 @@ constexpr double POT_CURVE_EXPONENT = 2.0;
 constexpr bool POT_REVERSED = false;
 
 // =====================================================================================================
+// Rotary encoder -> hue (encoder.h, quadrature.h, hue_control.h)
+// =====================================================================================================
+
+// Hue change per detent: 2048 = 8/256 of the colour wheel -> 32 detents per full colour turn.
+constexpr uint16_t HUE_STEP_PER_DETENT = 2048;
+
+// Acceleration: a detent that follows the previous one within ENC_ACCEL_MS moves the hue
+// ENC_ACCEL_FACTOR steps, within ENC_ACCEL_FAST_MS ENC_ACCEL_FAST_FACTOR steps.
+constexpr uint16_t ENC_ACCEL_MS = 50;
+constexpr uint8_t ENC_ACCEL_FACTOR = 2;
+constexpr uint16_t ENC_ACCEL_FAST_MS = 25;
+constexpr uint8_t ENC_ACCEL_FAST_FACTOR = 4;
+
+// Set if turning clockwise moves the hue backwards (red -> magenta -> blue ...).
+constexpr bool ENCODER_REVERSED = false;
+
+// Time for the internal pull-ups (~20-50 kohm) to charge the encoder lines after enabling them.
+constexpr uint16_t ENC_PULLUP_SETTLE_US = 20;
+
+// =====================================================================================================
 // ADC (adc.h)
 // =====================================================================================================
 
