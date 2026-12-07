@@ -7,6 +7,7 @@
 
 #include "color.h"
 #include "config.h"
+#include "pot.h"
 #include "power.h"
 #include "pwm.h"
 #include "touch.h"
@@ -73,10 +74,13 @@ uint16_t g_hue = DEFAULT_HUE;
 void onUiEvent(UiEvent ev) {
   switch (ev) {
     case UiEvent::TurnedOn:
+      potEnable();  // read the knob before the first frame
+      g_ui.setMasterLevel(potLevel());
       pwmEnable();
       break;
     case UiEvent::TurnedOff:
       pwmOff();
+      potDisable();
       break;
     case UiEvent::NextStage:
     case UiEvent::None:
@@ -95,6 +99,9 @@ void lampLoop() {
   if (touchTakeEvent(now)) {
     onUiEvent(g_ui.touch(now));
   }
+  if (g_ui.isOn()) {
+    if (potService(now)) g_ui.setMasterLevel(potLevel());
+  }
   updateOutput();
 }
 
@@ -107,6 +114,7 @@ void setup() {
   pwmEnable();
 #else
   touchInit();
+  potInit();
 #endif
 }
 

@@ -1,6 +1,7 @@
 // Host tests for the on/off/stage state machine (ui_state.h).
 #include <unity.h>
 
+#include "color.h"
 #include "config.h"
 #include "ui_state.h"
 
@@ -19,7 +20,8 @@ static void test_touch_turns_on_at_lowest_stage() {
   TEST_ASSERT_EQUAL(UiEvent::TurnedOn, ui.touch(1000));
   TEST_ASSERT_TRUE(ui.isOn());
   TEST_ASSERT_EQUAL_UINT8(1, ui.stage());
-  TEST_ASSERT_EQUAL_UINT16(STAGE_LEVELS[0], ui.level());
+  TEST_ASSERT_EQUAL_UINT16(STAGE_LEVELS[0], ui.stageLevel());
+  TEST_ASSERT_EQUAL_UINT16(composeLevel(STAGE_LEVELS[0], Q16_ONE, Q16_ONE), ui.level());
 }
 
 static void test_quick_touches_cycle_stages_and_wrap() {
@@ -95,17 +97,40 @@ static void test_level_multipliers() {
   ui.touch(0);
   ui.touch(100);
   ui.touch(200);  // stage 3 = 100 %
-  ui.setMasterLevel(q16FromPercent(50));
-  TEST_ASSERT_UINT16_WITHIN(2, q16FromPercent(50), ui.level());
-  ui.setFadeFactor(q16FromPercent(50));
-  TEST_ASSERT_UINT16_WITHIN(2, q16FromPercent(25), ui.level());
+  const q16_t half = q16FromPercent(50);
+  ui.setMasterLevel(half);
+  TEST_ASSERT_EQUAL_UINT16(composeLevel(Q16_ONE, half, Q16_ONE), ui.level());
+  ui.setFadeFactor(half);
+  TEST_ASSERT_EQUAL_UINT16(composeLevel(Q16_ONE, half, half), ui.level());
 
   // Fade factor is reset when the lamp goes off, the master level is kept.
   ui.turnOff();
   ui.touch(10000);
   ui.touch(10100);
   ui.touch(10200);
-  TEST_ASSERT_UINT16_WITHIN(2, q16FromPercent(50), ui.level());
+  TEST_ASSERT_EQUAL_UINT16(composeLevel(Q16_ONE, half, Q16_ONE), ui.level());
+}
+
+static void test_compose_level() {
+  TEST_ASSERT_EQUAL_UINT16(Q16_ONE, composeLevel(Q16_ONE, Q16_ONE, Q16_ONE));
+  TEST_ASSERT_EQUAL_UINT16(0, composeLevel(Q16_ONE, Q16_ONE, 0));  // sunset ends dark
+  TEST_ASSERT_EQUAL_UINT16(LEVEL_FLOOR, composeLevel(0, 0, Q16_ONE));
+  // Monotonic in every argument.
+  for (uint32_t a = 0; a <= 0xFFFF; a += 4369) {
+    for (uint32_t b = 0; b + 4369 <= 0xFFFF; b += 4369) {
+      TEST_ASSERT_TRUE(composeLevel(a, b + 4369, Q16_ONE) >= composeLevel(a, b, Q16_ONE));
+      TEST_ASSERT_TRUE(composeLevel(b + 4369, a, Q16_ONE) >= composeLevel(b, a, Q16_ONE));
+      TEST_ASSERT_TRUE(composeLevel(Q16_ONE, a, b + 4369) >= composeLevel(Q16_ONE, a, b));
+    }
+  }
+}
+
+static void test_dimmest_setting_is_still_visible() {
+  // Lowest stage with the pot at its minimum: every primary must still light its channel.
+  const q16_t level = composeLevel(STAGE_LEVELS[0], POT_MIN_LEVEL, Q16_ONE);
+  TEST_ASSERT_TRUE(computeChannels(0, level).r >= 1);
+  TEST_ASSERT_TRUE(computeChannels(21845, level).g >= 1);
+  TEST_ASSERT_TRUE(computeChannels(43690, level).b >= 1);
 }
 
 int main() {
@@ -120,5 +145,7 @@ int main() {
   RUN_TEST(test_touch_turns_off_hook);
   RUN_TEST(test_turn_off_from_outside);
   RUN_TEST(test_level_multipliers);
+  RUN_TEST(test_compose_level);
+  RUN_TEST(test_dimmest_setting_is_still_visible);
   return UNITY_END();
 }

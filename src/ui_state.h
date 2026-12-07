@@ -49,7 +49,7 @@ class UiState {
   // Reset whenever the lamp goes off.
   void setTouchTurnsOff(bool on) { touchTurnsOff_ = on; }
 
-  // Final perceptual level of the lamp: stage x master level x fade factor (0 while off).
+  // Final perceptual level of the lamp, see composeLevel() (0 while off).
   q16_t level() const;
 
  private:
@@ -62,5 +62,7 @@ class UiState {
   bool touchTurnsOff_ = false;
 };
 
-// How the level factors combine; UiState::level() uses it with its own state.
+// How the level factors combine; UiState::level() uses it with its own state:
+//     (LEVEL_FLOOR + (1 - LEVEL_FLOOR) x stage x master) x fade
+// Monotonic in every argument, Q16_ONE everywhere gives Q16_ONE, a fade factor of 0 gives 0.
 q16_t composeLevel(q16_t stageLevel, q16_t masterLevel, q16_t fadeFactor);

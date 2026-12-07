@@ -41,5 +41,9 @@ q16_t UiState::level() const {
 }
 
 q16_t composeLevel(q16_t stageLevel, q16_t masterLevel, q16_t fadeFactor) {
-  return q16Mul(q16Mul(stageLevel, masterLevel), fadeFactor);
+  // Stage and pot are scaled into the range above the visibility floor (see LEVEL_FLOOR), the fade
+  // factor applies to the whole, so a sunset still ends at 0.
+  const q16_t user = q16Mul(stageLevel, masterLevel);
+  const q16_t lit = LEVEL_FLOOR + q16Mul(Q16_ONE - LEVEL_FLOOR, user);
+  return q16Mul(lit, fadeFactor);
 }

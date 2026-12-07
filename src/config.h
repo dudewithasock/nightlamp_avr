@@ -102,3 +102,54 @@ constexpr q16_t STAGE_LEVELS[STAGE_COUNT] = {
     q16FromPercent(35),
     q16FromPercent(100),
 };
+
+// Visibility floor of the lit lamp. The final level is
+//     LEVEL_FLOOR + (1 - LEVEL_FLOOR) x stage x pot      (then x sunset factor)
+// so no stage/pot combination can end up dark: with 12-bit PWM and gamma 2.2, stage 8 % x pot 3 %
+// = 0.24 % would be 0.007 PWM counts, i.e. off. The floor is derived so that the dimmest channel
+// after white balance still gets LEVEL_FLOOR_PWM_COUNTS at full hue intensity. Raise the counts if the
+// dimmest setting is too dark, lower them if it is too bright. The sunset fade still goes to 0.
+constexpr double LEVEL_FLOOR_PWM_COUNTS = 2.0;
+constexpr q16_t LEVEL_FLOOR = q16FromRatio(
+    cx::pow(LEVEL_FLOOR_PWM_COUNTS / PWM_MAX, 1.0 / GAMMA) /
+    cx::pow(cx::min3(WB_RED_LINEAR, WB_GREEN_LINEAR, WB_BLUE_LINEAR), 1.0 / GAMMA));
+
+// =====================================================================================================
+// Brightness pot (pot.h, pot_curve.h)
+// =====================================================================================================
+
+// Sampling while the lamp is lit. Each sample: PA7 high, wait for the wiper to settle, 16 ADC
+// conversions against VDD (ratiometric: independent of the battery voltage), PA7 low again.
+constexpr uint16_t POT_SAMPLE_INTERVAL_MS = 50;
+constexpr uint16_t POT_SETTLE_US = 500;  // longer if the wiper has a filter capacitor
+
+// Smoothing: exponential filter, each new sample has weight 1 / 2^POT_FILTER_SHIFT.
+constexpr uint8_t POT_FILTER_SHIFT = 2;
+
+// Hysteresis ("backlash") in ADC counts: the output only follows once the filtered reading has
+// moved more than this away from it, so reading noise never makes the light flicker. 41 = 1 %.
+constexpr uint16_t POT_HYSTERESIS_COUNTS = 41;
+
+// Ignored travel at each end of the pot (ADC counts), so both ends are reliably reachable
+// despite the hysteresis and the pot's own end resistance.
+constexpr uint16_t POT_END_DEADZONE_COUNTS = 60;
+
+// Mapping of the pot position x (0..1) to the master level:
+//     POT_MIN_LEVEL + (1 - POT_MIN_LEVEL) x x^POT_CURVE_EXPONENT
+// An exponent > 1 gives more resolution at the dim end (log-like); 1.0 is linear.
+constexpr q16_t POT_MIN_LEVEL = q16FromPercent(3);
+constexpr double POT_CURVE_EXPONENT = 2.0;
+
+// Set if turning the knob clockwise makes the lamp darker.
+constexpr bool POT_REVERSED = false;
+
+// =====================================================================================================
+// ADC (adc.h)
+// =====================================================================================================
+
+// Conversions accumulated per reading (log2). 4 -> 16 x 12-bit = at most 65520, fits uint16_t.
+constexpr uint8_t ADC_SAMPLES_LOG2 = 4;
+
+// Sample duration in ADC clock cycles (CLK_ADC = 2.5 MHz -> 6.4 us). Long enough for the pot
+// wiper's source impedance and the internal VDD/10 divider.
+constexpr uint8_t ADC_SAMPLE_DURATION_CLKS = 16;
