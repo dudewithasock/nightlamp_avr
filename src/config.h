@@ -164,6 +164,39 @@ constexpr bool ENCODER_REVERSED = false;
 constexpr uint16_t ENC_PULLUP_SETTLE_US = 20;
 
 // =====================================================================================================
+// Sunset fade (sunset.h, buttons.h, dip.h)
+// =====================================================================================================
+
+// Software debounce of the push buttons: a press counts after this long without further bounce.
+constexpr uint16_t BUTTON_DEBOUNCE_MS = 20;
+
+// Fade duration selected by the two DIP switches, read when the fade starts.
+// Index: bit 0 = DIP 1 ON, bit 1 = DIP 2 ON ("ON" = contact closed = pin reads low).
+//   both OFF -> [0], DIP 1 ON -> [1], DIP 2 ON -> [2], both ON -> [3]
+// -DTEST_SUNSET_SHORT (env:test_sunset) turns the minutes into seconds for bench tests.
+#if defined(TEST_SUNSET_SHORT)
+constexpr uint32_t SUNSET_TIME_UNIT_MS = 1000UL;        // seconds
+#else
+constexpr uint32_t SUNSET_TIME_UNIT_MS = 60UL * 1000UL;  // minutes
+#endif
+constexpr uint32_t SUNSET_DURATION_MS[4] = {
+    5 * SUNSET_TIME_UNIT_MS,
+    15 * SUNSET_TIME_UNIT_MS,
+    30 * SUNSET_TIME_UNIT_MS,
+    60 * SUNSET_TIME_UNIT_MS,
+};
+
+// Optional: let the hue drift towards red while the sunset fades (by up to SUNSET_RED_SHIFT_MAX at
+// the very end; 5461 = 30 degrees). Off by default.
+#ifndef SUNSET_RED_SHIFT
+#define SUNSET_RED_SHIFT 0
+#endif
+constexpr uint16_t SUNSET_RED_SHIFT_MAX = 5461;
+
+// Time for the internal pull-ups to charge the DIP switch lines before they are read.
+constexpr uint16_t DIP_SETTLE_US = 10;
+
+// =====================================================================================================
 // Persistent settings in EEPROM (storage.h, storage_logic.h)
 // =====================================================================================================
 

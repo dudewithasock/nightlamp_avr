@@ -1,12 +1,25 @@
 #include "buttons.h"
 
 #include <Arduino.h>
+#include <util/atomic.h>
 
+#include "config.h"
+#include "debounce.h"
 #include "pins.h"
 
 namespace {
 
 volatile bool s_sunsetEdge = false;
+ButtonDebouncer s_sunsetDebounce(BUTTON_DEBOUNCE_MS);
+
+bool takeEdge(volatile bool& flag) {
+  bool edge;
+  ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+    edge = flag;
+    flag = false;
+  }
+  return edge;
+}
 
 }  // namespace
 
@@ -25,6 +38,12 @@ bool buttonsEventPending() {
 
 void buttonsDiscardEvents() {
   s_sunsetEdge = false;  // single-byte write: atomic on the AVR
+  s_sunsetDebounce.reset();
+}
+
+bool sunsetButtonTakePress(uint32_t nowMs) {
+  const bool down = !(SUNSET_BTN_VPORT.IN & SUNSET_BTN_bm);  // active low
+  return s_sunsetDebounce.update(takeEdge(s_sunsetEdge), down, nowMs);
 }
 
 void buttonsHandlePinInterrupt(uint8_t portaFlags) {

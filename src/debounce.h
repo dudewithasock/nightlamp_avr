@@ -22,3 +22,28 @@ class RetriggerFilter {
   uint32_t lastMs_ = 0;
   bool armed_ = true;  // no previous edge to compare against
 };
+
+// Debounced press detection for a mechanical push button.
+//
+// A press starts with a press edge (latched by the pin interrupt) and counts once the button has
+// been seen down for debounceMs without further edges. Then the button must be released (up for
+// debounceMs) before the next press can count, so holding the button or release bounce never
+// produce extra presses.
+class ButtonDebouncer {
+ public:
+  explicit ButtonDebouncer(uint16_t debounceMs) : debounceMs_(debounceMs) {}
+
+  // Call on every main-loop pass. `edge`: a press edge was latched since the last call;
+  // `down`: the button is pressed right now. Returns true once per debounced press.
+  bool update(bool edge, bool down, uint32_t nowMs);
+
+  // Back to idle, e.g. when the lamp is switched on (presses while off are meaningless).
+  void reset() { state_ = State::Idle; }
+
+ private:
+  enum class State : uint8_t { Idle, Confirming, Held, Releasing };
+
+  uint16_t debounceMs_;
+  uint32_t sinceMs_ = 0;
+  State state_ = State::Idle;
+};

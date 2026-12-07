@@ -9,12 +9,14 @@
 #include "color.h"
 #include "config.h"
 #include "debug.h"
+#include "dip.h"
 #include "encoder.h"
 #include "hue_control.h"
 #include "pot.h"
 #include "power.h"
 #include "pwm.h"
 #include "storage.h"
+#include "sunset.h"
 #include "touch.h"
 #include "ui_state.h"
 
@@ -76,6 +78,7 @@ namespace {
 UiState g_ui;
 HueControl g_hue(DEFAULT_HUE);
 SavePolicy g_savePolicy;
+Fade g_fade;  // sunset fade
 
 void saveSettings() {
   storageSave(Settings{g_hue.hue(), 0});
@@ -96,7 +99,8 @@ void onLampOn() {
 // The hardware side of "off" is done by powerStandby() in the same loop pass.
 void onLampOff() {
   pwmOff();  // dark right now, not only once the loop reaches the standby code
-  if (g_savePolicy.flushNeeded()) saveSettings();
+  g_fade.cancel();  // UiState drops its fade factor and touch rule by itself
+  if (g_savePolicy.flushNeeded()) saveSettings();  // also covers the end of a sunset fade
   DEBUG_LOG("off\n");
 }
 
@@ -114,8 +118,36 @@ void onUiEvent(UiEvent ev) {
   }
 }
 
-void updateOutput() {
-  const Rgb12 c = computeChannels(g_hue.hue(), g_ui.level());
+// Sunset button: fade from the current brightness to off over the DIP-selected duration.
+// Pressed again during the fade: start over from the current brightness (no jump).
+void startSunset(uint32_t now) {
+  const uint8_t dip = dipRead();
+  g_fade.start(now, g_fade.factor(now), SUNSET_DURATION_MS[dip]);
+  g_ui.setTouchTurnsOff(true);  // a touch now ends the fade and switches off at once
+  DEBUG_LOG("sunset, dip %u\n", dip);
+}
+
+void serviceFade(uint32_t now) {
+  if (!g_fade.active()) return;
+  if (g_fade.finished(now)) {
+    onUiEvent(g_ui.turnOff());
+    return;
+  }
+  g_ui.setFadeFactor(g_fade.factor(now));
+}
+
+uint16_t displayHue(uint32_t now) {
+  uint16_t hue = g_hue.hue();
+#if SUNSET_RED_SHIFT
+  if (g_fade.active()) hue = shiftHueTowardsRed(hue, SUNSET_RED_SHIFT_MAX, g_fade.factor(now));
+#else
+  (void)now;
+#endif
+  return hue;
+}
+
+void updateOutput(uint32_t now) {
+  const Rgb12 c = computeChannels(displayHue(now), g_ui.level());
   pwmSet(c.r, c.g, c.b);
 }
 
@@ -131,10 +163,15 @@ void lampLoop() {
     return;
   }
 
+  if (sunsetButtonTakePress(now)) startSunset(now);
+  serviceFade(now);
+  if (!g_ui.isOn()) return;  // the fade has just ended: standby on the next pass
+
+  // Pot and encoder keep working during a fade: the fade factor multiplies their result.
   if (potService(now)) g_ui.setMasterLevel(potLevel());
   if (g_hue.apply(encoderTakeDetents(), now)) g_savePolicy.noteChange(now);
   if (g_savePolicy.due(now)) saveSettings();
-  updateOutput();
+  updateOutput(now);
 
   powerIdle();  // until the next interrupt, at most until the next 1 ms millis tick
 }
@@ -155,6 +192,7 @@ void setup() {
 
   touchInit();
   buttonsInit();
+  dipInit();
   potInit();
   encoderInit();
   DEBUG_LOG("nightlamp up, hue %u\n", settings.hue);
