@@ -23,6 +23,28 @@ class RetriggerFilter {
   bool armed_ = true;  // no previous edge to compare against
 };
 
+// Debounces a polled level: a new level is accepted after it has been read `count` times in a row.
+class LevelDebouncer {
+ public:
+  explicit LevelDebouncer(uint8_t count) : count_(count) {}
+
+  // Take this level as the current state without debouncing (e.g. first reading after enable).
+  void reset(bool level) {
+    state_ = level;
+    run_ = 0;
+  }
+
+  // One polled reading. Returns true if the debounced state changed.
+  bool update(bool level);
+
+  bool state() const { return state_; }
+
+ private:
+  uint8_t count_;
+  uint8_t run_ = 0;  // consecutive readings that differ from state_
+  bool state_ = false;
+};
+
 // Debounced press detection for a mechanical push button.
 //
 // A press starts with a press edge (latched by the pin interrupt) and counts once the button has

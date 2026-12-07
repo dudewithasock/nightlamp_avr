@@ -21,6 +21,7 @@
 #include "sunset.h"
 #include "touch.h"
 #include "ui_state.h"
+#include "usb.h"
 #include "vdd.h"
 
 #if defined(TEST_PWM)
@@ -93,9 +94,11 @@ uint32_t g_lastVddMs = 0;
 bool g_refusalBlink = false;  // dim red blink: touch ignored because of the low-battery lockout
 uint32_t g_refusalBlinkStartMs = 0;
 
-// USB detection comes with step 11; until then the lamp assumes it runs on the battery.
+UsbCurrentLimiter g_usbLimiter;
+
+// Lit: the debounced, polled state. Off: the pin is not monitored in standby, so read it once.
 bool usbConnected() {
-  return false;
+  return g_ui.isOn() ? usbPresent() : usbReadNow();
 }
 
 void saveSettings() {
@@ -120,11 +123,13 @@ void measureVdd(uint32_t now, bool fresh) {
 void onLampOn(uint32_t now) {
   potEnable();  // read the knob before the first frame
   g_ui.setMasterLevel(potLevel());
+  usbEnable();
+  g_usbLimiter.reset(usbPresent(), now);  // limited from the first frame if USB is plugged in
   measureVdd(now, true);
   encoderEnable();
   g_hue.resetAcceleration();
   pwmEnable();
-  DEBUG_LOG("on, hue %u, vdd %u mV\n", g_hue.hue(), g_battery.vddMv());
+  DEBUG_LOG("on, hue %u, vdd %u mV, usb %u\n", g_hue.hue(), g_battery.vddMv(), usbPresent());
 }
 
 // The hardware side of "off" is done by powerStandby() in the same loop pass.
@@ -211,8 +216,22 @@ uint16_t displayHue(uint32_t now) {
 }
 
 void updateOutput(uint32_t now) {
-  const Rgb12 c = computeChannels(displayHue(now), g_ui.level(), g_vddScale);
+  const Rgb12 compensated = computeChannels(displayHue(now), g_ui.level(), g_vddScale);
+  const Rgb12 c = g_usbLimiter.apply(compensated, g_battery.vddMv(), usbPresent(), now);
   pwmSet(c.r, c.g, c.b);
+}
+
+// USB plugged in or pulled out while lit. Plugged in also lifts the low-battery lockout, so a
+// running shutdown fade is called off.
+void onUsbChange(uint32_t now) {
+  DEBUG_LOG("usb %u\n", usbPresent());
+  measureVdd(now, false);  // re-evaluates the lockout with the new USB state
+  if (g_fadeIsShutdown && !g_battery.lockedOut()) {
+    g_fade.cancel();
+    g_fadeIsShutdown = false;
+    g_ui.setFadeFactor(Q16_ONE);
+    g_ui.setTouchTurnsOff(false);
+  }
 }
 
 // Lamp off. Returns true while the refusal blink is still showing (stay awake for it).
@@ -242,6 +261,7 @@ void lampLoop() {
   }
 
   if (sunsetButtonTakePress(now) && !g_fadeIsShutdown) startSunset(now);
+  if (usbService(now)) onUsbChange(now);
   if (now - g_lastVddMs >= VDD_MEASURE_INTERVAL_MS) measureVdd(now, false);
   if (g_battery.lockedOut() && !g_fadeIsShutdown) startShutdownFade(now);
   serviceFade(now);
@@ -275,6 +295,7 @@ void setup() {
   dipInit();
   potInit();
   encoderInit();
+  usbInit();
   DEBUG_LOG("nightlamp up, hue %u\n", settings.hue);
 #endif
 }

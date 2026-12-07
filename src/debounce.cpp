@@ -9,6 +9,17 @@ bool RetriggerFilter::accept(uint32_t nowMs) {
   return true;
 }
 
+bool LevelDebouncer::update(bool level) {
+  if (level == state_) {
+    run_ = 0;
+    return false;
+  }
+  if (++run_ < count_) return false;
+  state_ = level;
+  run_ = 0;
+  return true;
+}
+
 bool ButtonDebouncer::update(bool edge, bool down, uint32_t nowMs) {
   switch (state_) {
     case State::Idle:

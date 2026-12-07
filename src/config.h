@@ -238,6 +238,30 @@ constexpr uint16_t LOW_BATT_BLINK_MS = 150;
 constexpr q16_t LOW_BATT_BLINK_LEVEL = q16FromPercent(20);
 
 // =====================================================================================================
+// USB detect and LED current limit (usb.h, led_model.h)
+// =====================================================================================================
+
+// PB3 is polled every USB_POLL_INTERVAL_MS while the lamp is lit; a new state is accepted after
+// USB_DEBOUNCE_POLLS equal readings in a row (contact bounce of the USB-C plug).
+constexpr uint16_t USB_POLL_INTERVAL_MS = 100;
+constexpr uint8_t USB_DEBOUNCE_POLLS = 3;
+
+// While USB is present, the estimated total LED current (model: LED_COUNT, LED_R_*_OHM,
+// LED_VF_*_MV, see led_model.h) is capped. Without the load-sharing FET the lamp hangs on the
+// TC4056A's output, and the charger only terminates when its output current falls below its
+// termination current (C/10 of the programmed charge current), so the LED load must stay well below
+// that. With the FET fitted the lamp runs from USB (VDD up to ~4.7 V via the Schottky; the VDD
+// compensation and the current model both use the measured VDD) and may draw more.
+#if LOAD_SHARING_FET_FITTED
+constexpr uint16_t USB_LED_LIMIT_MA = 300;
+#else
+constexpr uint16_t USB_LED_LIMIT_MA = 50;
+#endif
+
+// The limit fades in/out over this time when USB is plugged in or removed (no visible jump).
+constexpr uint16_t USB_LIMIT_RAMP_MS = 300;
+
+// =====================================================================================================
 // Persistent settings in EEPROM (storage.h, storage_logic.h)
 // =====================================================================================================
 

@@ -100,8 +100,33 @@ static void test_level_without_edge_does_not_count() {
   TEST_ASSERT_EQUAL_INT(0, n);
 }
 
+// ---- LevelDebouncer -------------------------------------------------------------------------------
+
+static void test_level_debouncer() {
+  LevelDebouncer d(3);
+  d.reset(false);
+  TEST_ASSERT_FALSE(d.update(true));
+  TEST_ASSERT_FALSE(d.update(true));
+  TEST_ASSERT_FALSE(d.update(false));  // bounce: the run starts over
+  TEST_ASSERT_FALSE(d.update(true));
+  TEST_ASSERT_FALSE(d.update(true));
+  TEST_ASSERT_FALSE(d.state());
+  TEST_ASSERT_TRUE(d.update(true));    // third equal reading in a row
+  TEST_ASSERT_TRUE(d.state());
+  TEST_ASSERT_FALSE(d.update(true));   // no change, no event
+}
+
+static void test_level_debouncer_reset() {
+  LevelDebouncer d(3);
+  d.reset(true);
+  TEST_ASSERT_TRUE(d.state());
+  TEST_ASSERT_FALSE(d.update(true));
+}
+
 int main() {
   UNITY_BEGIN();
+  RUN_TEST(test_level_debouncer);
+  RUN_TEST(test_level_debouncer_reset);
   RUN_TEST(test_retrigger_filter);
   RUN_TEST(test_retrigger_filter_reset);
   RUN_TEST(test_retrigger_filter_wraparound);

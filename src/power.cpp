@@ -56,6 +56,7 @@
 #include "pwm.h"
 #include "storage.h"
 #include "touch.h"
+#include "usb.h"
 
 namespace {
 
@@ -104,6 +105,7 @@ void powerStandby() {
   pwmOff();
   potDisable();
   encoderDisable();
+  usbDisable();
   adcPowerDown();
 
   // Let a running EEPROM write finish while the clock is still running.

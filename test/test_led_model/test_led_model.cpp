@@ -60,6 +60,80 @@ static void test_compensated_pipeline_never_exceeds_pwm_max() {
   }
 }
 
+// ---- Current model and USB limit --------------------------------------------------------------------
+
+static double modelMa(const Rgb12& d, double vdd) {
+  auto ch = [&](uint16_t duty, double vf, double r) {
+    return vdd > vf ? LED_COUNT * (vdd - vf) / r * duty / PWM_MAX : 0.0;
+  };
+  return ch(d.r, LED_VF_RED_MV, LED_R_RED_OHM) + ch(d.g, LED_VF_GREEN_MV, LED_R_GREEN_OHM) +
+         ch(d.b, LED_VF_BLUE_MV, LED_R_BLUE_OHM);
+}
+
+static void test_current_estimate_matches_model() {
+  const Rgb12 duties[] = {{PWM_MAX, 0, 0}, {0, PWM_MAX, 0}, {0, 0, PWM_MAX}, {1234, 2345, 3456}, {0, 0, 0}};
+  for (const Rgb12& d : duties) {
+    for (uint16_t vdd = 3000; vdd <= 4700; vdd += 100) {
+      TEST_ASSERT_DOUBLE_WITHIN(0.01, modelMa(d, vdd), estimateLedCurrentUa(d, vdd) / 1000.0);
+    }
+  }
+}
+
+static void test_no_limit_below_the_cap() {
+  const Rgb12 dim{100, 50, 20};
+  TEST_ASSERT_TRUE(estimateLedCurrentUa(dim, 4200) < USB_LED_LIMIT_MA * 1000UL);
+  TEST_ASSERT_EQUAL_UINT16(SCALE_ONE, currentLimitScale(dim, 4200, USB_LED_LIMIT_MA));
+}
+
+static void test_limit_keeps_colour_ratio_and_meets_cap() {
+  const Rgb12 bright{4000, 2000, 1000};
+  const uint16_t vdd = 4200;
+  TEST_ASSERT_TRUE(estimateLedCurrentUa(bright, vdd) > USB_LED_LIMIT_MA * 1000UL);
+  const Rgb12 limited = scaleAll(bright, currentLimitScale(bright, vdd, USB_LED_LIMIT_MA));
+  // Within the cap (plus rounding of the duties) ...
+  TEST_ASSERT_TRUE(estimateLedCurrentUa(limited, vdd) <= USB_LED_LIMIT_MA * 1000UL + 100);
+  // ... and well used (not limited far more than needed) ...
+  TEST_ASSERT_TRUE(estimateLedCurrentUa(limited, vdd) >= USB_LED_LIMIT_MA * 1000UL * 97 / 100);
+  // ... with the same colour: channel ratios unchanged within rounding.
+  TEST_ASSERT_DOUBLE_WITHIN(0.01, 2.0, static_cast<double>(limited.r) / limited.g);
+  TEST_ASSERT_DOUBLE_WITHIN(0.02, 2.0, static_cast<double>(limited.g) / limited.b);
+}
+
+static void test_usb_limiter_ramps_in_and_out() {
+  const Rgb12 bright{4000, 2000, 1000};
+  const uint16_t vdd = 4200;
+  const uint32_t full = estimateLedCurrentUa(bright, vdd);
+  const uint32_t capped = USB_LED_LIMIT_MA * 1000UL;
+
+  UsbCurrentLimiter lim;
+  lim.reset(false, 0);
+  TEST_ASSERT_EQUAL_UINT32(full, estimateLedCurrentUa(lim.apply(bright, vdd, false, 10), vdd));
+
+  // USB plugged in at t = 10: half way after half the ramp time, fully limited after it.
+  const uint32_t half = estimateLedCurrentUa(lim.apply(bright, vdd, true, 10 + USB_LIMIT_RAMP_MS / 2), vdd);
+  TEST_ASSERT_UINT32_WITHIN((full - capped) / 20, (full + capped) / 2, half);
+  const uint32_t end = estimateLedCurrentUa(lim.apply(bright, vdd, true, 10 + USB_LIMIT_RAMP_MS), vdd);
+  TEST_ASSERT_TRUE(end <= capped + 100);
+
+  // USB removed: back to full over the same time, monotonically.
+  uint32_t prev = end;
+  for (uint32_t t = 11 + USB_LIMIT_RAMP_MS; t <= 10 + 2 * USB_LIMIT_RAMP_MS; ++t) {
+    const uint32_t i = estimateLedCurrentUa(lim.apply(bright, vdd, false, t), vdd);
+    TEST_ASSERT_TRUE(i >= prev);
+    prev = i;
+  }
+  TEST_ASSERT_EQUAL_UINT32(full, prev);
+}
+
+static void test_usb_limiter_reset_applies_immediately() {
+  // Lamp switched on with USB already present: limited in the very first frame.
+  const Rgb12 bright{4000, 4000, 4000};
+  UsbCurrentLimiter lim;
+  lim.reset(true, 1000);
+  const Rgb12 out = lim.apply(bright, 4200, true, 1000);
+  TEST_ASSERT_TRUE(estimateLedCurrentUa(out, 4200) <= USB_LED_LIMIT_MA * 1000UL + 100);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_neutral_at_design_voltage);
@@ -68,5 +142,10 @@ int main() {
   RUN_TEST(test_clamped_at_extremes);
   RUN_TEST(test_monotonic_in_vdd);
   RUN_TEST(test_compensated_pipeline_never_exceeds_pwm_max);
+  RUN_TEST(test_current_estimate_matches_model);
+  RUN_TEST(test_no_limit_below_the_cap);
+  RUN_TEST(test_limit_keeps_colour_ratio_and_meets_cap);
+  RUN_TEST(test_usb_limiter_ramps_in_and_out);
+  RUN_TEST(test_usb_limiter_reset_applies_immediately);
   return UNITY_END();
 }
