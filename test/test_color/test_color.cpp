@@ -10,10 +10,6 @@
 void setUp() {}
 void tearDown() {}
 
-static constexpr uint16_t HUE_RED = 0;
-static constexpr uint16_t HUE_GREEN = 21845;  // 65536 / 3
-static constexpr uint16_t HUE_BLUE = 43690;   // 2 * 65536 / 3
-
 static void test_hue_primaries() {
   const Rgb16 r = hueToRgb(HUE_RED);
   TEST_ASSERT_EQUAL_UINT16(0xFFFF, r.r);

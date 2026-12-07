@@ -292,3 +292,26 @@ constexpr uint8_t ADC_SAMPLES_LOG2 = 4;
 // Sample duration in ADC clock cycles (CLK_ADC = 2.5 MHz -> 6.4 us). Long enough for the pot
 // wiper's source impedance and the internal VDD/10 divider.
 constexpr uint8_t ADC_SAMPLE_DURATION_CLKS = 16;
+
+// =====================================================================================================
+// Sanity checks of the values above (the firmware relies on these; a bad edit fails the build)
+// =====================================================================================================
+
+static_assert(STAGE_COUNT >= 1, "need at least one stage");
+static_assert(STAGE_COUNT < 2 || STAGE_LEVELS[0] < STAGE_LEVELS[1], "stage levels must increase");
+static_assert(STAGE_COUNT < 3 || STAGE_LEVELS[1] < STAGE_LEVELS[2], "stage levels must increase");
+static_assert(STAGE_LEVELS[0] > 0, "stage 1 must not be dark");
+static_assert(LEVEL_FLOOR > 0 && LEVEL_FLOOR < q16FromPercent(25),
+              "LEVEL_FLOOR out of range: check LEVEL_FLOOR_PWM_COUNTS and the white balance");
+static_assert(POT_MIN_LEVEL < Q16_ONE, "the pot needs some range");
+static_assert(POT_CURVE_EXPONENT > 0.0, "pot curve exponent must be positive");
+static_assert(ENC_ACCEL_FAST_MS < ENC_ACCEL_MS, "fast acceleration threshold must be the shorter one");
+static_assert(ENC_ACCEL_FACTOR >= 1 && ENC_ACCEL_FAST_FACTOR >= ENC_ACCEL_FACTOR, "acceleration factors");
+static_assert(SUNSET_DURATION_MS[0] > 0, "sunset durations must be positive");
+static_assert(SUNSET_DURATION_MS[3] < 70UL * 60UL * 1000UL, "sunset duration above ~70 min: check sunset.cpp scaling");
+static_assert(VDD_COMP_MIN_Q12 <= 4096 && VDD_COMP_MAX_Q12 >= 4096, "compensation range must include x1.0");
+static_assert(LOW_BATT_CUTOFF_MV > LED_VF_GREEN_MV && LOW_BATT_CUTOFF_MV > LED_VF_BLUE_MV &&
+                  LOW_BATT_CUTOFF_MV > LED_VF_RED_MV,
+              "the lamp would still be lit below the LEDs' forward voltage");
+static_assert(USB_LED_LIMIT_MA > 0, "USB current limit must allow some light");
+static_assert(STORE_DELAY_MS > ENC_ACCEL_MS, "save delay shorter than a pause between detents");

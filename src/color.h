@@ -49,6 +49,9 @@ uint16_t scaleMul(uint16_t a, uint16_t b);
 
 // Full-saturation, full-value colour wheel (HSV with S = V = 1). 0 = red, 21845 = green,
 // 43690 = blue; wraps naturally at 65536, so hue arithmetic can just overflow.
+constexpr uint16_t HUE_RED = 0;
+constexpr uint16_t HUE_GREEN = 21845;
+constexpr uint16_t HUE_BLUE = 43690;
 Rgb16 hueToRgb(uint16_t hue);
 
 // Apply the white-balance weights from config.h (converted to the pre-gamma domain).

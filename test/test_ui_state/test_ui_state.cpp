@@ -128,9 +128,9 @@ static void test_compose_level() {
 static void test_dimmest_setting_is_still_visible() {
   // Lowest stage with the pot at its minimum: every primary must still light its channel.
   const q16_t level = composeLevel(STAGE_LEVELS[0], POT_MIN_LEVEL, Q16_ONE);
-  TEST_ASSERT_TRUE(computeChannels(0, level).r >= 1);
-  TEST_ASSERT_TRUE(computeChannels(21845, level).g >= 1);
-  TEST_ASSERT_TRUE(computeChannels(43690, level).b >= 1);
+  TEST_ASSERT_TRUE(computeChannels(HUE_RED, level).r >= 1);
+  TEST_ASSERT_TRUE(computeChannels(HUE_GREEN, level).g >= 1);
+  TEST_ASSERT_TRUE(computeChannels(HUE_BLUE, level).b >= 1);
 }
 
 int main() {
